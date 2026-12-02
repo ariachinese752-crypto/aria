@@ -479,7 +479,15 @@ function boardStage(e){
 }
 /* 节点逾期天数：正=已超节点，0=今天到，负=还有几天；空值返回 null（忽略空值） */
 function sendLeft(e){var d=e.r&&e.r.sd;return d?diffD(d,todayStr()):null;}  /* 寄样DDL＝出货−21 */
-function backLeft(e){var d=e.r&&e.r.bk;return d?diffD(d,todayStr()):null;}  /* 返图DDL＝出货+5  */
+/* 返图DDL：进仓日往前推 35 天；无进仓则用上架日往前推 35 天；两者全空返回空（忽略空值） */
+function returnDdl(r){
+  var d=r&&(r.h||r.l||'');
+  if(!d)return '';
+  var x=new Date(d+'T00:00:00');x.setDate(x.getDate()-35);
+  var p=function(n){return (n<10?'0':'')+n;};
+  return x.getFullYear()+'-'+p(x.getMonth()+1)+'-'+p(x.getDate());
+}
+function backLeft(e){var d=returnDdl(e.r);return d?diffD(d,todayStr()):null;}  /* 返图DDL＝进仓/上架−35 */
 
 var DEFAULT_LINKS=[
  {n:'新品&新增变体时间节点视图',u:'https://alidocs.dingtalk.com/i/nodes/P7QG4Yx2JpKrZmKgCeBxb4rGV9dEq3XD?entrance=data&sheetId=hERWDMS&viewId=eG9FNYm'},
@@ -1085,10 +1093,9 @@ function renderDesign(){
 /* ===== 拍摄返图卡点视图 =====
    数据源：主视图 eG9FNYm（与「设计卡点」页的副本视图 29K13XF 相互独立）。
    口径：「卡在拍摄没返图」= 需求当前仍处【拍摄阶段】（拍摄返图未闭环，进不了设计作图）。
-   基准 = 钉钉「拍摄返图时间」(DDvcSyi)：公式字段＝首批出货 + 5 天的【计划返图节点】，
-          不是实际返图发生日（钉钉表暂无「实际拍摄返图日」字段）。
-   超期天数 = 判定日 − 计划返图节点；正数＝已超节点仍没返图，负数＝距节点还有几天。
-   拍摄返图时间为空的记录不纳入超期统计（忽略空值），仅在明细里列出。 */
+   基准 = 返图DDL＝【进仓日 − 35 天】；无进仓则用【上架日 − 35 天】兜底（进仓优先）。
+   超期天数 = 判定日 − 返图DDL；正数＝已超节点仍没返图，负数＝距节点还有几天。
+   进仓与上架都为空的记录不纳入超期统计（忽略空值），仅在明细里列出。 */
 var shootSort='overdue';
 function setShootSort(v){shootSort=v;refreshAll();}
 function renderShoot(){
@@ -1097,14 +1104,15 @@ function renderShoot(){
   var t=todayStr();
   var rows=allEnriched().filter(function(e){return e.stage==='拍摄阶段';}).map(function(e){
     var r=e.r;
-    var base=r.bk||r.h||r.l||'';              /* 返图DDL：拍摄返图时间优先，为空则依次用「进仓→上架」兜底 */
+    var base=returnDdl(r);                   /* 返图DDL＝进仓−35天，无进仓用上架−35天（忽略空值） */
+    var baseSrc=r.h?'进仓−35':(r.l?'上架−35':'');  /* DDL 取值来源，明细小字标注 */
     var over=base?diffD(base,t):null;        /* 今天 − 返图DDL；正=已超，负=距节点还有 */
     var anchor=r.h||r.l||'';                 /* 距离上架的锚点：进仓优先，无进仓才用上架兜底 */
     var anchorLabel=r.h?'进仓':'上架';        /* 当前锚点类型，明细小字标注 */
     var toLaunch=anchor?diffD(t,anchor):null; /* 今天 → 锚点：正数=还有几天，负数=已过节点 */
     var b=BLOCK_OF[r.p]||{at:r.p||'—'};
     return {r:r,at:b.at,prog:r.p||'—',owner:r.w||'未分配',
-      base:base,over:over,toLaunch:toLaunch,anchor:anchor,anchorLabel:anchorLabel};
+      base:base,baseSrc:baseSrc,over:over,toLaunch:toLaunch,anchor:anchor,anchorLabel:anchorLabel};
   });
   if(shootSort==='base'){
     /* 计划返图节点从旧到新；无基准排最后 */
@@ -1131,11 +1139,11 @@ function renderShoot(){
     +ss(max+' 天','最长超期','red')
     +'</div>';
   h+='<div class="dsv-note">口径：<b>「卡在拍摄没返图」＝需求仍处拍摄阶段</b>（拍摄返图未闭环，尚未进入设计作图）。'
-    +'以钉钉「<b>拍摄返图时间</b>」（表头记作 <b>返图DDL</b>）为基准，<b>超期天数 ＝ 判定日 − 返图DDL</b>：正数＝已超计划返图节点却仍没返图，负数＝距节点还有几天。'
-    +'返图DDL <b>优先取拍摄返图时间，为空则依次用「进仓 → 上架」兜底</b>（进仓优先，与距离上架同口径）；<b>三者全空的 '+noBase+' 条不纳入超期统计</b>，仅在明细列出。'
+    +'<b>返图DDL ＝ 进仓日往前推 35 天</b>；<b>无进仓则用上架日往前推 35 天</b>兜底（进仓优先），与红线栏「拍摄返图 · 进仓前35天完成」一致。'
+    +'<b>超期天数 ＝ 判定日 − 返图DDL</b>：正数＝已超返图节点却仍没返图，负数＝距节点还有几天。'
+    +'<b>进仓与上架都为空的 '+noBase+' 条不纳入超期统计</b>，仅在明细列出。'
     +'列「<b>距离上架</b>」＝ 目标日期 − 判定日（正数＝还有几天，负数＝已过节点）：<b>有预计进仓时间就取进仓，没有进仓才用预计上架兜底</b>，下方小字标注「进仓／上架 + 具体日期」；<b>进仓与上架都为空则留空不计算</b>。'
-    +'⚠️ 注意：「拍摄返图时间」是钉钉<b>公式字段＝首批出货 + 5 天的计划返图节点</b>，<b>并非实际返图发生日</b>；'
-    +'钉钉表暂无「实际拍摄返图日」字段，因此本页衡量的是「相对计划节点的卡点时长 / 紧迫度」，不是实际返图延误核算。'
+    +'⚠️ 说明：返图DDL 为按进仓／上架日推算的<b>考核节点</b>，钉钉表暂无「实际拍摄返图日」字段，本页衡量的是相对节点的卡点时长／紧迫度，不是实际返图延误核算。'
     +'本页取自主视图，与「设计卡点」页的副本视图相互独立，互不影响。</div>';
   h+='<div class="card"><div class="ip-h"><b>逐条卡点核算</b>'
     +'<span class="muted">数据 '+esc((typeof DATA_DATE!=='undefined'?DATA_DATE:'').slice(0,10))+'</span>'
@@ -1153,7 +1161,9 @@ function renderShoot(){
       +'<div style="font-size:11px;color:var(--gray);font-weight:400">'+esc(x.owner)+'</div></td>'
       +'<td class="mintxt" style="white-space:nowrap">'+esc(x.at)
         +'<div style="font-size:11px;opacity:.72">'+esc(x.prog)+'</div></td>'
-      +'<td class="mintxt" style="white-space:nowrap">'+(x.base?esc(x.base):'<span class="rb-na">未填</span>')+'</td>'
+      +'<td class="mintxt" style="white-space:nowrap">'+(x.base?esc(x.base):'<span class="rb-na">未填</span>')
+        +(x.baseSrc?'<div style="font-size:11px;color:var(--gray);font-weight:400">'+esc(x.baseSrc)+'</div>':'')
+      +'</td>'
       +'<td class="num '+(x.over>0?'bad':'')+'">'+otxt
         +(x.over>0?'<div class="dsv-bar"><i class="hot" style="width:'
           +Math.min(100,Math.round(x.over/Math.max(max,1)*100))+'%"></i></div>':'')
@@ -1191,7 +1201,7 @@ function renderBoard(){
     var bad=(e.risk==='R1'||e.risk==='S2');
     var rk=bad?'t-red':(e.risk==='R2'||e.risk==='R3'||e.risk==='S7'?'t-amber':'t-gray');
     var b=BLOCK_OF[r.p]||{at:r.p||'—',w:''};
-    var sdLeft=sendLeft(e), bkLeft=backLeft(e), od='';
+    var sdLeft=sendLeft(e), bkLeft=backLeft(e), od='', rddl=returnDdl(r);
     if(col==='样品阶段'||(col==='拍摄返图阶段'&&carry)){
       if(sdLeft!==null)od=sdLeft>0?('寄样已超 '+sdLeft+' 天'):(sdLeft===0?'今天到寄样DDL':('距寄样DDL '+(-sdLeft)+' 天'));
     }else if(col==='拍摄返图阶段'){
@@ -1212,7 +1222,7 @@ function renderBoard(){
         +(r.f?'<span>出货 <b>'+esc(r.f)+'</b></span>':'')
         +(r.sd?'<span>寄样DDL <b>'+esc(r.sd)+'</b></span>':'')
         +(r.h?'<span>进仓 <b>'+esc(r.h)+'</b></span>':(r.l?'<span>上架 <b>'+esc(r.l)+'</b></span>':''))
-        +(r.bk?'<span>返图DDL <b>'+esc(r.bk)+'</b></span>':'')
+        +(rddl?'<span>返图DDL <b>'+esc(rddl)+'</b></span>':'')
       +'</div>';
     if(e.redDate){
       var rt=e.redLeft<0?('已超 '+(-e.redLeft)+' 天'):('剩 '+e.redLeft+' 天');
@@ -1242,7 +1252,7 @@ function renderBoard(){
   h+='</div>';
   h+='<div class="dsv-note">口径：全部需求按钉钉「<b>作图进度</b>」细分为<b>需求／样品／拍摄返图／设计</b>四列归档；每张卡片标注<b>当前卡点、停留天数、风险等级、红线状态与四阶段进度</b>。'
     +'<b>样品列与拍摄返图列均额外带上需求阶段中「寄样DDL 15天内到或已超期」的需求</b>（寄样DDL＝出货前21天，空值忽略；卡片标「需求阶段带入」并显示寄样倒计时／已超天数，不再全量带入）。'
-    +'拍摄返图列本阶段卡片显示<b>返图逾期天数</b>（返图DDL＝出货+5天，空值忽略），已逾期标红、未到节点标黄。'
+    +'拍摄返图列本阶段卡片显示<b>返图逾期天数</b>（返图DDL＝进仓日−35天，无进仓用上架日−35天，空值忽略），已逾期标红、未到节点标黄。'
     +'卡点取钉钉「作图进度」对应的阻塞节点；风险与红线沿用工作台统一口径（内容＝出货前14天完稿、拍摄＝出货前21天寄样且样品已到不判逾期、拍摄返图＝进仓前35天完成、设计＝进仓前出图，无进仓按上架兜底）。'
     +'进度四段依次＝需求／样品／拍摄返图／设计，蓝色为当前阶段、红色为当前阶段已破线、浅绿为已走完；左侧筛选同样作用于本看板。</div>';
   h+='<div class="kb-grid">';
