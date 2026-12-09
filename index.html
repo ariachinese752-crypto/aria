@@ -753,7 +753,7 @@ function renderSidebar(){
   })();
   draw('fgStage',STAGE_ORDER.map(function(s){return [s,s];}),function(e){return e.stage;},'stage');
   draw('fgOwner',['晓晓','诗雨','楠楠','文姐','可欣','未分配'].map(function(s){
-    return [s,ownerName(s)+(s==='晓晓'?'（我）':'')];}),function(e){return e.r.w||'未分配';},'owner');
+    return [s,ownerName(s)];}),function(e){return e.r.w||'未分配';},'owner');
 }
 function renderStats(){
   var l=scopeAll();
